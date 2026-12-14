@@ -29,13 +29,13 @@ import (
 	"github.com/Brawl345/gobot/plugin/expand"
 	"github.com/Brawl345/gobot/plugin/gelbooru"
 	"github.com/Brawl345/gobot/plugin/getfile"
-	"github.com/Brawl345/gobot/plugin/google_images"
 	"github.com/Brawl345/gobot/plugin/google_search"
 	"github.com/Brawl345/gobot/plugin/gps"
 	"github.com/Brawl345/gobot/plugin/gpt"
 	"github.com/Brawl345/gobot/plugin/home"
 	"github.com/Brawl345/gobot/plugin/id"
 	"github.com/Brawl345/gobot/plugin/ids"
+	"github.com/Brawl345/gobot/plugin/image_search"
 	"github.com/Brawl345/gobot/plugin/kaomoji"
 	"github.com/Brawl345/gobot/plugin/manager"
 	"github.com/Brawl345/gobot/plugin/myanimelist"
@@ -123,11 +123,11 @@ func New(ctx context.Context, db *sqlx.DB) (*Gobot, error) {
 	cleverbotService := sql.NewCleverbotService(db)
 	fileService := sql.NewFileService(db)
 	gptService := sql.NewGPTService(db)
-	googleImagesService := sql.NewGoogleImagesService(db)
-	googleImagesCleanupService := sql.NewGoogleImagesCleanupService(db)
 	gelbooruService := sql.NewGelbooruService(db)
 	gelbooruCleanupService := sql.NewGelbooruCleanupService(db)
 	homeService := sql.NewHomeService(db)
+	imageSearchService := sql.NewImageSearchService(db)
+	imageSearchCleanupService := sql.NewImageSearchCleanupService(db)
 	notifyService := sql.NewNotifyService(db)
 	quoteService := sql.NewQuoteService(db)
 	randomService := sql.NewRandomService(db)
@@ -152,12 +152,12 @@ func New(ctx context.Context, db *sqlx.DB) (*Gobot, error) {
 		gelbooru.New(credentialService, gelbooruService, gelbooruCleanupService),
 		gpt.New(credentialService, geocodingService, gptService),
 		getfile.New(credentialService, fileService),
-		google_images.New(credentialService, googleImagesService, googleImagesCleanupService),
 		google_search.New(credentialService),
 		gps.New(geocodingService),
 		home.New(geocodingService, homeService),
 		id.New(),
 		ids.New(chatsUsersService),
+		image_search.New(credentialService, imageSearchService, imageSearchCleanupService),
 		kaomoji.New(),
 		manager.New(managerSrvce),
 		myanimelist.New(credentialService),

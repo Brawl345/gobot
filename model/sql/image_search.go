@@ -13,7 +13,7 @@ import (
 )
 
 type (
-	googleImagesService struct {
+	imageSearchService struct {
 		*sqlx.DB
 		log *logger.Logger
 	}
@@ -38,20 +38,20 @@ func (i Image) IsGIF() bool {
 	return i.GIF
 }
 
-func NewGoogleImagesService(db *sqlx.DB) *googleImagesService {
-	return &googleImagesService{
+func NewImageSearchService(db *sqlx.DB) *imageSearchService {
+	return &imageSearchService{
 		DB:  db,
-		log: logger.New("googleImagesService"),
+		log: logger.New("imageSearchService"),
 	}
 }
 
-func (db *googleImagesService) GetImages(query string) (model.ImageSearchImages, error) {
+func (db *imageSearchService) GetImages(query string) (model.ImageSearchImages, error) {
 	query = strings.ToLower(query)
 	const selectQuery = `SELECT query_id, image_url, context_url, is_gif, current_index
-		FROM google_images gi
-		JOIN google_images_queries giq ON giq.id = gi.query_id
-		WHERE giq.id = (SELECT MAX(id) FROM google_images_queries WHERE query = ?)
-		ORDER BY gi.id`
+		FROM image_search i
+		JOIN image_search_queries q ON q.id = i.query_id
+		WHERE q.id = (SELECT MAX(id) FROM image_search_queries WHERE query = ?)
+		ORDER BY i.id`
 
 	rows, err := db.Queryx(selectQuery, query)
 	if err != nil {
@@ -84,12 +84,12 @@ func (db *googleImagesService) GetImages(query string) (model.ImageSearchImages,
 	}, nil
 }
 
-func (db *googleImagesService) GetImagesFromQueryID(queryID int64) (model.ImageSearchImages, error) {
+func (db *imageSearchService) GetImagesFromQueryID(queryID int64) (model.ImageSearchImages, error) {
 	const selectQuery = `SELECT image_url, context_url, is_gif, current_index
-		FROM google_images gi
-		JOIN google_images_queries giq ON giq.id = gi.query_id
+		FROM image_search i
+		JOIN image_search_queries q ON q.id = i.query_id
 		WHERE query_id = ?
-		ORDER BY gi.id`
+		ORDER BY i.id`
 
 	rows, err := db.Queryx(selectQuery, queryID)
 	if err != nil {
@@ -122,7 +122,7 @@ func (db *googleImagesService) GetImagesFromQueryID(queryID int64) (model.ImageS
 
 }
 
-func (db *googleImagesService) SaveImages(query string, wrapper *model.ImageSearchImages) (int64, error) {
+func (db *imageSearchService) SaveImages(query string, wrapper *model.ImageSearchImages) (int64, error) {
 	query = strings.ToLower(query)
 	tx, err := db.BeginTxx(context.Background(), nil)
 	if err != nil {
@@ -136,7 +136,7 @@ func (db *googleImagesService) SaveImages(query string, wrapper *model.ImageSear
 		}
 	}(tx)
 
-	const insertSearchQuery = `INSERT INTO google_images_queries (query, current_index) VALUES (?, ?)`
+	const insertSearchQuery = `INSERT INTO image_search_queries (query, current_index) VALUES (?, ?)`
 	res, err := tx.Exec(insertSearchQuery, query, wrapper.CurrentIndex)
 	if err != nil {
 		return 0, err
@@ -154,7 +154,7 @@ func (db *googleImagesService) SaveImages(query string, wrapper *model.ImageSear
 			valueStrings = append(valueStrings, "(?, ?, ?, ?)")
 			valueArgs = append(valueArgs, lastInsertID, image.ImageLink(), image.ContextLink(), image.IsGIF())
 		}
-		insertImages := fmt.Sprintf("INSERT INTO google_images (query_id, image_url, context_url, is_gif) VALUES %s",
+		insertImages := fmt.Sprintf("INSERT INTO image_search (query_id, image_url, context_url, is_gif) VALUES %s",
 			strings.Join(valueStrings, ","))
 		_, err = tx.Exec(insertImages, valueArgs...)
 		if err != nil {
@@ -169,8 +169,8 @@ func (db *googleImagesService) SaveImages(query string, wrapper *model.ImageSear
 	return lastInsertID, nil
 }
 
-func (db *googleImagesService) SaveIndex(queryID int64, index int) error {
-	const updateQuery = `UPDATE google_images_queries SET current_index = ? WHERE id = ?`
+func (db *imageSearchService) SaveIndex(queryID int64, index int) error {
+	const updateQuery = `UPDATE image_search_queries SET current_index = ? WHERE id = ?`
 	_, err := db.Exec(updateQuery, index, queryID)
 	return err
 }

@@ -1,4 +1,4 @@
-package google_images
+package image_search
 
 import (
 	"errors"
@@ -20,12 +20,14 @@ import (
 	"github.com/rs/xid"
 )
 
-var log = logger.New("google_images")
+const maxImages = 15
+
+var log = logger.New("image_search")
 
 type (
 	Plugin struct {
-		credentialService   model.CredentialService
-		googleImagesService Service
+		credentialService  model.CredentialService
+		imageSearchService Service
 	}
 
 	CleanupService interface {
@@ -40,14 +42,14 @@ type (
 	}
 )
 
-func New(credentialService model.CredentialService, googleImagesService Service, cleanupService CleanupService) *Plugin {
+func New(credentialService model.CredentialService, imageSearchService Service, cleanupService CleanupService) *Plugin {
 	time.AfterFunc(24*time.Hour, func() {
 		cleanup(cleanupService)
 	})
 
 	return &Plugin{
-		credentialService:   credentialService,
-		googleImagesService: googleImagesService,
+		credentialService:  credentialService,
+		imageSearchService: imageSearchService,
 	}
 }
 
@@ -59,20 +61,20 @@ func cleanup(cleanupService CleanupService) {
 
 	err := cleanupService.Cleanup()
 	if err != nil {
-		log.Error().Err(err).Msg("error cleaning up google images")
+		log.Error().Err(err).Msg("error cleaning up image search")
 	}
 
 }
 
 func (p *Plugin) Name() string {
-	return "google_images"
+	return "image_search"
 }
 
 func (p *Plugin) Commands() []gotgbot.BotCommand {
 	return []gotgbot.BotCommand{
 		{
 			Command:     "i",
-			Description: "<Suchbegriff> - Nach Bildern suchen (Deprecated)",
+			Description: "<Suchbegriff> - Nach Bildern suchen",
 		},
 	}
 }
@@ -93,21 +95,11 @@ func (p *Plugin) Handlers(botInfo *gotgbot.User) []plugin.Handler {
 }
 
 func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
-	apiKey := p.credentialService.GetKey("google_api_key")
+	apiKey := p.credentialService.GetKey("serpapi_api_key")
 	if apiKey == "" {
-		log.Warn().Msg("google_api_key not found")
+		log.Warn().Msg("serpapi_api_key not found")
 		_, err := c.EffectiveMessage.ReplyMessage(b,
-			"❌ <code>google_api_key</code> fehlt.",
-			utils.DefaultSendOptions(),
-		)
-		return err
-	}
-
-	searchEngineID := p.credentialService.GetKey("google_search_engine_id")
-	if searchEngineID == "" {
-		log.Warn().Msg("google_search_engine_id not found")
-		_, err := c.EffectiveMessage.ReplyMessage(b,
-			"❌ <code>google_search_engine_id</code> fehlt.",
+			"❌ <code>serpapi_api_key</code> fehlt.",
 			utils.DefaultSendOptions(),
 		)
 		return err
@@ -124,7 +116,7 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 			return err
 		}
 
-		wrapper, err = p.googleImagesService.GetImagesFromQueryID(queryID)
+		wrapper, err = p.imageSearchService.GetImagesFromQueryID(queryID)
 		if err != nil {
 			return err
 		}
@@ -132,58 +124,66 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 			return ErrNoImagesFound
 		}
 	} else {
-		wrapper, err = p.googleImagesService.GetImages(query)
+		wrapper, err = p.imageSearchService.GetImages(query)
 	}
 	if err != nil {
-		return fmt.Errorf("error getting google images from db: %w", err)
+		return fmt.Errorf("error getting images from db: %w", err)
 	}
 
 	if len(wrapper.Images) == 0 {
 		requestUrl := url.URL{
 			Scheme: "https",
-			Host:   "customsearch.googleapis.com",
-			Path:   "/customsearch/v1",
+			Host:   "serpapi.com",
+			Path:   "/search.json",
 		}
 
 		q := requestUrl.Query()
-		q.Set("key", apiKey)
-		q.Set("cx", searchEngineID)
+		q.Set("api_key", apiKey)
+		q.Set("engine", "google_images_light")
 		q.Set("q", query)
 		q.Set("hl", "de")
 		q.Set("gl", "de")
-		q.Set("num", "10")
 		q.Set("safe", "active")
-		q.Set("searchType", "image")
-		q.Set("fields", "items(link,mime,image/contextLink)")
 
 		requestUrl.RawQuery = q.Encode()
 
 		var response Response
+		var errorResponse Response
 		err = httpUtils.MakeRequest(httpUtils.RequestOptions{
-			Method:   httpUtils.MethodGet,
-			URL:      requestUrl.String(),
-			Response: &response,
+			Method:        httpUtils.MethodGet,
+			URL:           requestUrl.String(),
+			Response:      &response,
+			ErrorResponse: &errorResponse,
 		})
 
 		if err != nil {
-			return fmt.Errorf("error getting google images: %w", err)
+			return fmt.Errorf("error getting images: %w (%s)", err, errorResponse.Error)
 		}
 
-		if len(response.Items) == 0 {
+		items := make([]model.ImageSearchImage, 0, maxImages)
+		for _, image := range response.ImagesResults {
+			if image.Original == "" {
+				continue
+			}
+			items = append(items, image)
+			if len(items) == maxImages {
+				break
+			}
+		}
+
+		if len(items) == 0 {
+			if response.Error != "" {
+				log.Debug().Str("error", response.Error).Msg("no images returned")
+			}
 			return ErrNoImagesFound
 		}
 
-		items := make([]model.ImageSearchImage, len(response.Items))
-		for i, v := range response.Items {
-			items[i] = v
-		}
-
 		wrapper.Images = items
-		queryID, err := p.googleImagesService.SaveImages(query, &model.ImageSearchImages{
+		queryID, err := p.imageSearchService.SaveImages(query, &model.ImageSearchImages{
 			Images: wrapper.Images,
 		})
 		if err != nil {
-			return fmt.Errorf("error saving google images: %w", err)
+			return fmt.Errorf("error saving images: %w", err)
 		}
 		wrapper.QueryID = queryID
 	}
@@ -255,7 +255,7 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 	}
 
 	if success {
-		err = p.googleImagesService.SaveIndex(wrapper.QueryID, index)
+		err = p.imageSearchService.SaveIndex(wrapper.QueryID, index)
 		if err != nil {
 			log.Err(err).
 				Msg("error saving to db")

@@ -1,0 +1,12 @@
+### Image search
+GET https://serpapi.com/search.json
+    ?api_key={{serpapi_api_key}}
+    &engine=google_images_light
+    &hl=de
+    &gl=de
+    &safe=active
+    &q=Hokkaido
+
+### Account usage (free)
+GET https://serpapi.com/account.json
+    ?api_key={{serpapi_api_key}}
