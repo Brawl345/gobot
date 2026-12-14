@@ -3,6 +3,7 @@ package tgUtils
 import (
 	"cmp"
 	"errors"
+	"net/http"
 	"os"
 	"strconv"
 	"sync"
@@ -122,6 +123,11 @@ func ReplyEphemeral(b *gotgbot.Bot, message *gotgbot.Message, text string, opts 
 	ephemeralOpts.EphemeralMessageParameters, ephemeralOpts.ReplyParameters = EphemeralReplyTo(message)
 
 	return b.SendMessage(message.Chat.Id, text, &ephemeralOpts)
+}
+
+func IsBadRequest(err error) bool {
+	telegramErr, ok := errors.AsType[*gotgbot.TelegramError](err)
+	return ok && telegramErr.Code == http.StatusBadRequest
 }
 
 type ReactionFallbackOpts struct {

@@ -241,7 +241,9 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 		if err == nil {
 			success = true
 		} else {
-			success = false
+			if !tgUtils.IsBadRequest(err) {
+				return fmt.Errorf("error sending image: %w", err)
+			}
 			numberOfTries++
 			log.Err(err).
 				Interface("image", image).
