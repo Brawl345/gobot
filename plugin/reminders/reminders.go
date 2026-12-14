@@ -47,13 +47,9 @@ func New(bot *gotgbot.Bot, service Service) *Plugin {
 	}
 
 	for _, reminder := range reminders {
-		if time.Now().After(reminder.Time) {
+		time.AfterFunc(time.Until(reminder.Time), func() {
 			p.sendReminder(bot, reminder.ID)
-		} else {
-			time.AfterFunc(time.Until(reminder.Time), func() {
-				p.sendReminder(bot, reminder.ID)
-			})
-		}
+		})
 	}
 
 	return p
