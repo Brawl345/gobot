@@ -43,6 +43,13 @@ type (
 		credentialService model.CredentialService
 		geocodingService  model.GeocodingService
 		gptService        Service
+		chatsMu           sync.Mutex
+		chats             map[int64]*chatState
+	}
+
+	chatState struct {
+		conversation sync.Mutex
+		resets       uint64
 	}
 
 	Service interface {
@@ -57,7 +64,47 @@ func New(credentialService model.CredentialService, geocodingService model.Geoco
 		credentialService: credentialService,
 		geocodingService:  geocodingService,
 		gptService:        gptService,
+		chats:             make(map[int64]*chatState),
 	}
+}
+
+func (p *Plugin) stateLocked(chat *gotgbot.Chat) *chatState {
+	state, ok := p.chats[chat.Id]
+	if !ok {
+		state = &chatState{}
+		p.chats[chat.Id] = state
+	}
+	return state
+}
+
+func (p *Plugin) lockConversation(chat *gotgbot.Chat) (unlock func()) {
+	p.chatsMu.Lock()
+	state := p.stateLocked(chat)
+	p.chatsMu.Unlock()
+	state.conversation.Lock()
+	return sync.OnceFunc(state.conversation.Unlock)
+}
+
+func (p *Plugin) resetCount(chat *gotgbot.Chat) uint64 {
+	p.chatsMu.Lock()
+	defer p.chatsMu.Unlock()
+	return p.stateLocked(chat).resets
+}
+
+func (p *Plugin) resetConversation(chat *gotgbot.Chat) error {
+	p.chatsMu.Lock()
+	defer p.chatsMu.Unlock()
+	p.stateLocked(chat).resets++
+	return p.gptService.ResetResponseID(chat)
+}
+
+func (p *Plugin) saveResponseID(chat *gotgbot.Chat, responseID string, resetCount uint64) error {
+	p.chatsMu.Lock()
+	defer p.chatsMu.Unlock()
+	if p.stateLocked(chat).resets != resetCount {
+		return nil
+	}
+	return p.gptService.SetResponseID(chat, responseID)
 }
 
 func (p *Plugin) Name() string {
@@ -152,7 +199,7 @@ func (p *Plugin) handleAPIError(b *gotgbot.Bot, c plugin.GobotContext, err error
 		if httpError.StatusCode == http.StatusBadRequest {
 			guid := xid.New().String()
 			log.Err(err).Str("guid", guid).Msg("HTTP 400, resetting response ID")
-			if resetErr := p.gptService.ResetResponseID(c.EffectiveChat); resetErr != nil {
+			if resetErr := p.resetConversation(c.EffectiveChat); resetErr != nil {
 				log.Error().Err(resetErr).Int64("chat_id", c.EffectiveChat.Id).Msg("error resetting GPT data")
 			}
 			_, err := c.EffectiveMessage.ReplyMessage(b,
@@ -226,7 +273,11 @@ func (p *Plugin) onGPT(b *gotgbot.Bot, c plugin.GobotContext) error {
 		toolMap[def.Name] = t
 	}
 
+	unlockConversation := p.lockConversation(c.EffectiveChat)
+	defer unlockConversation()
+
 	var previousResponseID string
+	resetCount := p.resetCount(c.EffectiveChat)
 	gptData, err := p.gptService.GetResponseID(c.EffectiveChat)
 	if err != nil {
 		log.Error().
@@ -500,13 +551,14 @@ func (p *Plugin) onGPT(b *gotgbot.Bot, c plugin.GobotContext) error {
 	}
 
 	if apiResponse.ID != "" {
-		if saveErr := p.gptService.SetResponseID(c.EffectiveChat, apiResponse.ID); saveErr != nil {
+		if saveErr := p.saveResponseID(c.EffectiveChat, apiResponse.ID, resetCount); saveErr != nil {
 			log.Error().
 				Err(saveErr).
 				Int64("chat_id", c.EffectiveChat.Id).
 				Msg("error saving GPT response ID")
 		}
 	}
+	unlockConversation()
 
 	hasInlineCitations := hasCitationLinks(segments)
 	links := ""
@@ -557,7 +609,7 @@ func (p *Plugin) onGPT(b *gotgbot.Bot, c plugin.GobotContext) error {
 }
 
 func (p *Plugin) reset(b *gotgbot.Bot, c plugin.GobotContext) error {
-	err := p.gptService.ResetResponseID(c.EffectiveChat)
+	err := p.resetConversation(c.EffectiveChat)
 	if err != nil {
 		guid := xid.New().String()
 		log.Error().
