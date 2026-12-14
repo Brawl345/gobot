@@ -2,6 +2,7 @@ package twitter
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -98,12 +99,7 @@ func prepareMedia(media []Medium) []*preparedMedium {
 	for i, medium := range media {
 		p := &preparedMedium{medium: medium, position: i + 1}
 		prepared[i] = p
-		for _, link := range medium.variantURLs() {
-			p.variants = append(p.variants, mediaVariant{url: link})
-		}
-		for j := range p.variants {
-			wg.Go(func() { p.variants[j].size = headSize(p.variants[j].url) })
-		}
+		wg.Go(p.measureVariants)
 	}
 	wg.Wait()
 
@@ -122,6 +118,30 @@ func prepareMedia(media []Medium) []*preparedMedium {
 
 	downloadUploads(prepared)
 	return prepared
+}
+
+// choose never looks past the first existing variant within the URL limit, so later variants stay unmeasured.
+func (p *preparedMedium) measureVariants() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	links := p.medium.variantURLs()
+	p.variants = make([]mediaVariant, len(links))
+	sizes := make([]chan int64, len(links))
+	for i, link := range links {
+		p.variants[i] = mediaVariant{url: link, size: sizeUnknown}
+		sizes[i] = make(chan int64, 1)
+		go func() { sizes[i] <- headSize(ctx, link) }()
+	}
+
+	urlLimit, _ := p.limits()
+	for i := range p.variants {
+		size := <-sizes[i]
+		p.variants[i].size = size
+		if size != sizeMissing && size <= urlLimit {
+			return
+		}
+	}
 }
 
 func downloadUploads(prepared []*preparedMedium) {
@@ -201,8 +221,12 @@ const (
 	sizeMissing int64 = -2
 )
 
-func headSize(link string) int64 {
-	resp, err := httpUtils.DefaultHttpClient.Head(link)
+func headSize(ctx context.Context, link string) int64 {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, link, nil)
+	if err != nil {
+		return sizeUnknown
+	}
+	resp, err := httpUtils.DefaultHttpClient.Do(req)
 	if err != nil {
 		return sizeUnknown
 	}
