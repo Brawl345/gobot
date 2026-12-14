@@ -28,7 +28,6 @@ import (
 	"github.com/Brawl345/gobot/plugin/expand"
 	"github.com/Brawl345/gobot/plugin/gelbooru"
 	"github.com/Brawl345/gobot/plugin/getfile"
-	"github.com/Brawl345/gobot/plugin/google_search"
 	"github.com/Brawl345/gobot/plugin/gps"
 	"github.com/Brawl345/gobot/plugin/gpt"
 	"github.com/Brawl345/gobot/plugin/home"
@@ -148,7 +147,6 @@ func New(ctx context.Context, db *sqlx.DB) (*Gobot, error) {
 		gelbooru.New(credentialService, gelbooruService, gelbooruCleanupService),
 		gpt.New(credentialService, geocodingService, gptService),
 		getfile.New(credentialService, fileService),
-		google_search.New(credentialService),
 		gps.New(geocodingService),
 		home.New(geocodingService, homeService),
 		id.New(),
