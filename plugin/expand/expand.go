@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"strings"
-	"time"
-
 	"slices"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/Brawl345/gobot/logger"
 	"github.com/Brawl345/gobot/plugin"
@@ -45,9 +45,10 @@ func (p *Plugin) Commands() []gotgbot.BotCommand {
 }
 
 func (p *Plugin) Handlers(botInfo *gotgbot.User) []plugin.Handler {
+	expandCommand := regexp.MustCompile(fmt.Sprintf(`(?i)^/expand(?:@%s)? .+$`, botInfo.Username))
 	return []plugin.Handler{
 		&plugin.CommandHandler{
-			Trigger:     regexp.MustCompile(fmt.Sprintf(`(?i)^/expand(?:@%s)? .+$`, botInfo.Username)),
+			Trigger:     expandCommand,
 			HandlerFunc: onExpand,
 		},
 		&plugin.CommandHandler{
@@ -55,8 +56,13 @@ func (p *Plugin) Handlers(botInfo *gotgbot.User) []plugin.Handler {
 			HandlerFunc: onExpandFromReply,
 		},
 		&plugin.CommandHandler{
-			Trigger:     regexp.MustCompile(`(?i)(?:bit\.ly|bitly\.com|j\.mp|tinyurl.com)/.+`),
-			HandlerFunc: onExpand,
+			Trigger: regexp.MustCompile(`(?i)(?:bit\.ly|bitly\.com|j\.mp|tinyurl.com)/.+`),
+			HandlerFunc: func(b *gotgbot.Bot, c plugin.GobotContext) error {
+				if expandCommand.MatchString(c.EffectiveMessage.GetText()) {
+					return nil
+				}
+				return onExpand(b, c)
+			},
 		},
 	}
 }
@@ -82,6 +88,7 @@ func expandUrl(url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	_ = resp.Body.Close()
 
 	if resp.Header.Get("Location") == "" {
 		return "", &httpUtils.HttpError{
@@ -114,44 +121,57 @@ func loop(sb *strings.Builder, url string, depth int) {
 	loop(sb, expandedUrl, depth+1)
 }
 
-func onExpand(b *gotgbot.Bot, c plugin.GobotContext) error {
-	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
-
-	var shortUrls []string
-
-	for _, entity := range tgUtils.ParseAnyEntityTypes(c.EffectiveMessage, []tgUtils.EntityType{tgUtils.EntityTypeURL, tgUtils.EntityTextLink}) {
-		if !slices.Contains(shortUrls, entity.Url) {
-			shortUrls = append(shortUrls, entity.Url)
+func expandLinks(msg *gotgbot.Message) string {
+	var urls []string
+	for _, entity := range tgUtils.ParseAnyEntityTypes(msg, []tgUtils.EntityType{tgUtils.EntityTypeURL, tgUtils.EntityTextLink}) {
+		url := entity.Url
+		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+			url = "http://" + url
+		}
+		if !slices.Contains(urls, url) {
+			urls = append(urls, url)
 		}
 	}
 
-	if len(shortUrls) == 0 {
-		_, err := c.EffectiveMessage.ReplyMessage(b, "Keine Links gefunden", utils.DefaultSendOptions())
-		return err
+	if len(urls) == 0 {
+		return ""
 	}
 
 	var limitExceeded bool
-	if len(shortUrls) > MaxLinksPerMessage {
-		shortUrls = shortUrls[:MaxLinksPerMessage]
+	if len(urls) > MaxLinksPerMessage {
+		urls = urls[:MaxLinksPerMessage]
 		limitExceeded = true
 	}
 
-	var sb strings.Builder
-
-	for _, url := range shortUrls {
-		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			url = fmt.Sprintf("http://%s", url)
-		}
-		sb.WriteString(fmt.Sprintf("%s\n", utils.Escape(url)))
-		loop(&sb, url, 1)
-		sb.WriteString("\n")
+	results := make([]strings.Builder, len(urls))
+	var wg sync.WaitGroup
+	for i, url := range urls {
+		wg.Go(func() {
+			results[i].WriteString(fmt.Sprintf("%s\n", utils.Escape(url)))
+			loop(&results[i], url, 1)
+			results[i].WriteString("\n")
+		})
 	}
+	wg.Wait()
 
+	var sb strings.Builder
+	for i := range results {
+		sb.WriteString(results[i].String())
+	}
 	if limitExceeded {
 		sb.WriteString("💡 <i>...weitere Links ignoriert</i>\n")
 	}
+	return sb.String()
+}
 
-	_, err := c.EffectiveMessage.ReplyMessage(b, sb.String(), utils.DefaultSendOptions())
+func onExpand(b *gotgbot.Bot, c plugin.GobotContext) error {
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
+
+	text := expandLinks(c.EffectiveMessage)
+	if text == "" {
+		text = "Keine Links gefunden"
+	}
+	_, err := c.EffectiveMessage.ReplyMessage(b, text, utils.DefaultSendOptions())
 	return err
 }
 
@@ -170,38 +190,12 @@ func onExpandFromReply(b *gotgbot.Bot, c plugin.GobotContext) error {
 		return err
 	}
 
-	var shortUrls []string
-
-	for _, entity := range tgUtils.ParseAnyEntityTypes(c.EffectiveMessage.ReplyToMessage, []tgUtils.EntityType{tgUtils.EntityTypeURL, tgUtils.EntityTextLink}) {
-		if !slices.Contains(shortUrls, entity.Url) {
-			shortUrls = append(shortUrls, entity.Url)
-		}
-	}
-
-	if len(shortUrls) == 0 {
-		_, err := c.EffectiveMessage.ReplyToMessage.ReplyMessage(b, "Keine Links gefunden", utils.DefaultSendOptions())
-		return err
-	}
-
-	var limitExceeded bool
-	if len(shortUrls) > MaxLinksPerMessage {
-		shortUrls = shortUrls[:MaxLinksPerMessage]
-		limitExceeded = true
-	}
-
 	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
-	var sb strings.Builder
 
-	for _, url := range shortUrls {
-		sb.WriteString(fmt.Sprintf("%s\n", utils.Escape(url)))
-		loop(&sb, url, 1)
-		sb.WriteString("\n")
+	text := expandLinks(c.EffectiveMessage.ReplyToMessage)
+	if text == "" {
+		text = "Keine Links gefunden"
 	}
-
-	if limitExceeded {
-		sb.WriteString("💡 <i>...weitere Links ignoriert</i>\n")
-	}
-
-	_, err := c.EffectiveMessage.ReplyToMessage.ReplyMessage(b, sb.String(), utils.DefaultSendOptions())
+	_, err := c.EffectiveMessage.ReplyToMessage.ReplyMessage(b, text, utils.DefaultSendOptions())
 	return err
 }
