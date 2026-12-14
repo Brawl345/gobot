@@ -28,7 +28,6 @@ import (
 	"github.com/Brawl345/gobot/plugin/echo"
 	"github.com/Brawl345/gobot/plugin/expand"
 	"github.com/Brawl345/gobot/plugin/gelbooru"
-	"github.com/Brawl345/gobot/plugin/gemini"
 	"github.com/Brawl345/gobot/plugin/getfile"
 	"github.com/Brawl345/gobot/plugin/google_images"
 	"github.com/Brawl345/gobot/plugin/google_search"
@@ -123,7 +122,6 @@ func New(ctx context.Context, db *sqlx.DB) (*Gobot, error) {
 	braveImagesCleanupService := sql.NewBraveImagesCleanupService(db)
 	cleverbotService := sql.NewCleverbotService(db)
 	fileService := sql.NewFileService(db)
-	geminiService := sql.NewGeminiService(db)
 	gptService := sql.NewGPTService(db)
 	googleImagesService := sql.NewGoogleImagesService(db)
 	googleImagesCleanupService := sql.NewGoogleImagesCleanupService(db)
@@ -152,7 +150,6 @@ func New(ctx context.Context, db *sqlx.DB) (*Gobot, error) {
 		echo.New(),
 		expand.New(),
 		gelbooru.New(credentialService, gelbooruService, gelbooruCleanupService),
-		gemini.New(credentialService, geminiService),
 		gpt.New(credentialService, geocodingService, gptService),
 		getfile.New(credentialService, fileService),
 		google_images.New(credentialService, googleImagesService, googleImagesCleanupService),
