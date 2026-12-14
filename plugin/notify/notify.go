@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
-
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/Brawl345/gobot/logger"
 	"github.com/Brawl345/gobot/plugin"
@@ -15,6 +15,8 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/rs/xid"
 )
+
+const maxConcurrentNotifications = 5
 
 var log = logger.New("notify")
 
@@ -126,34 +128,50 @@ func (p *Plugin) notify(b *gotgbot.Bot, c plugin.GobotContext) error {
 		sb.WriteString(utils.Escape(c.EffectiveMessage.Caption))
 	}
 
+	text := sb.String()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, maxConcurrentNotifications)
 	for _, userID := range userIDs {
-		_, err := b.SendMessage(userID, sb.String(), utils.DefaultSendOptions())
-
-		if err != nil {
-			if telegramErr, ok := errors.AsType[*gotgbot.TelegramError](err); ok {
-				switch telegramErr.Description {
-				case tgUtils.ErrBlockedByUser:
-					log.Warn().
-						Int64("to_user_id", userID).
-						Msg("User blocked the bot")
-				case tgUtils.ErrNotStartedByUser:
-					log.Warn().
-						Int64("to_user_id", userID).
-						Msg("User didn't start the bot")
-				case tgUtils.ErrUserIsDeactivated:
-					log.Warn().
-						Int64("to_user_id", userID).
-						Msg("User account is deactivated")
-				default:
-					log.Err(err).
-						Int64("to_user_id", userID).
-						Msg("error while sending notification")
-				}
-			}
-		}
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			sendNotification(b, userID, text)
+		})
 	}
+	wg.Wait()
 
 	return nil
+}
+
+func sendNotification(b *gotgbot.Bot, userID int64, text string) {
+	_, err := b.SendMessage(userID, text, utils.DefaultSendOptions())
+	if err == nil {
+		return
+	}
+
+	telegramErr, _ := errors.AsType[*gotgbot.TelegramError](err)
+	var description string
+	if telegramErr != nil {
+		description = telegramErr.Description
+	}
+	switch description {
+	case tgUtils.ErrBlockedByUser:
+		log.Warn().
+			Int64("to_user_id", userID).
+			Msg("User blocked the bot")
+	case tgUtils.ErrNotStartedByUser:
+		log.Warn().
+			Int64("to_user_id", userID).
+			Msg("User didn't start the bot")
+	case tgUtils.ErrUserIsDeactivated:
+		log.Warn().
+			Int64("to_user_id", userID).
+			Msg("User account is deactivated")
+	default:
+		log.Err(err).
+			Int64("to_user_id", userID).
+			Msg("error while sending notification")
+	}
 }
 
 func (p *Plugin) enableNotify(b *gotgbot.Bot, c plugin.GobotContext) error {
