@@ -5,7 +5,8 @@ import "regexp"
 var (
 	regexDisambiguation = regexp.MustCompile(`(?iUm)<li>(.+)</li>`)
 	regexHTML           = regexp.MustCompile("<.*?>")
-	regexSection        = regexp.MustCompile(`\n+=+ (.+) =+\n+(.*)`)
+	regexHeading        = regexp.MustCompile(`(?m)^(=+) (.+?) =+$`)
+	regexBlankLines     = regexp.MustCompile(`\n{2,}`)
 	regexWprov          = regexp.MustCompile(`\?wprov=.*`)
 )
 

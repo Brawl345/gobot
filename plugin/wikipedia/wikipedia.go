@@ -102,6 +102,37 @@ func fetchArticle(lang, titles string, exintro, explaintext bool) (*Response, er
 	return &response, nil
 }
 
+func extractIntro(text string) string {
+	if loc := regexHeading.FindStringIndex(text); loc != nil {
+		return text[:loc[0]]
+	}
+	return text
+}
+
+func extractSection(text, section string) (title, body string, ok bool) {
+	headings := regexHeading.FindAllStringSubmatchIndex(text, -1)
+	for i, h := range headings {
+		title = strings.TrimSpace(text[h[4]:h[5]])
+		if !strings.EqualFold(title, section) {
+			continue
+		}
+
+		level := h[3] - h[2]
+		end := len(text)
+		for _, next := range headings[i+1:] {
+			if next[3]-next[2] <= level {
+				end = next[0]
+				break
+			}
+		}
+
+		body = regexHeading.ReplaceAllString(text[h[1]:end], "")
+		body = strings.TrimSpace(regexBlankLines.ReplaceAllString(body, "\n"))
+		return title, body, body != ""
+	}
+	return "", "", false
+}
+
 func onArticle(b *gotgbot.Bot, c plugin.GobotContext) error {
 	query := c.NamedMatches["query"]
 	lang := c.NamedMatches["lang"]
@@ -228,6 +259,7 @@ func onArticle(b *gotgbot.Bot, c plugin.GobotContext) error {
 		if err != nil {
 			guid := xid.New().String()
 			log.Err(err).
+				Str("guid", guid).
 				Str("query", query).
 				Str("section", section).
 				Msg("Failed to unescape section")
@@ -235,23 +267,16 @@ func onArticle(b *gotgbot.Bot, c plugin.GobotContext) error {
 				utils.DefaultSendOptions())
 			return err
 		}
-		matches := regexSection.FindAllStringSubmatch(article.Text, -1)
-		for _, match := range matches {
-			sectionTitle := strings.TrimSpace(match[1])
-			if section == sectionTitle {
-				sectionText := strings.TrimSpace(match[2])
-				if sectionText == "" {
-					break
-				}
-				sb.WriteString(
-					fmt.Sprintf(
-						"<b>Abschnitt:</b> <i>%s</i>\n",
-						utils.Escape(sectionTitle),
-					),
-				)
-				article.Text = sectionText
-				break
-			}
+		if sectionTitle, sectionText, ok := extractSection(article.Text, section); ok {
+			sb.WriteString(
+				fmt.Sprintf(
+					"<b>Abschnitt:</b> <i>%s</i>\n",
+					utils.Escape(sectionTitle),
+				),
+			)
+			article.Text = sectionText
+		} else {
+			article.Text = extractIntro(article.Text)
 		}
 	}
 
