@@ -61,8 +61,8 @@ func (db *reminderService) GetAllReminders() ([]model.Reminder, error) {
 }
 
 func (db *reminderService) GetReminderByID(id int64) (model.Reminder, error) {
-	const query = `SELECT chat_id, user_id, username, text FROM reminders r 
-    RIGHT JOIN users u ON r.user_id = u.id
+	const query = `SELECT chat_id, user_id, COALESCE(username, '') AS username, text FROM reminders r
+    JOIN users u ON r.user_id = u.id
 	WHERE r.id = ?`
 	var reminder model.Reminder
 	err := db.Get(&reminder, query, id)
