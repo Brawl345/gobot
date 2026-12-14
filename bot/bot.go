@@ -90,7 +90,6 @@ func New(ctx context.Context, db *sqlx.DB) (*Gobot, error) {
 
 	// Bot itself
 	tgClient := httpUtils.NewHTTPClientWithTimeout(30 * time.Second)
-	tgClient.Timeout = 30 * time.Second
 	bot, err := gotgbot.NewBot(strings.TrimSpace(os.Getenv("BOT_TOKEN")), &gotgbot.BotOpts{
 		BotClient: &gotgbot.BaseBotClient{
 			Client:             *tgClient,
