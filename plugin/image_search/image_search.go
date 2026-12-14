@@ -22,7 +22,10 @@ import (
 
 const maxImages = 15
 
-var log = logger.New("image_search")
+var (
+	log        = logger.New("image_search")
+	httpClient = httpUtils.NewHTTPClientWithTimeout(30 * time.Second)
+)
 
 type (
 	Plugin struct {
@@ -152,12 +155,16 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 		err = httpUtils.MakeRequest(httpUtils.RequestOptions{
 			Method:        httpUtils.MethodGet,
 			URL:           requestUrl.String(),
+			Client:        httpClient,
 			Response:      &response,
 			ErrorResponse: &errorResponse,
 		})
 
 		if err != nil {
-			return fmt.Errorf("error getting images: %w (%s)", err, errorResponse.Error)
+			if errorResponse.Error != "" {
+				return fmt.Errorf("error getting images: %w: %s", err, errorResponse.Error)
+			}
+			return fmt.Errorf("error getting images: %w", err)
 		}
 
 		items := make([]model.ImageSearchImage, 0, maxImages)

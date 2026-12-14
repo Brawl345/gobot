@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -45,6 +46,13 @@ var (
 func RedactURL(u string) string {
 	u = botTokenInURL.ReplaceAllString(u, "bot[REDACTED]")
 	return sensitiveQueryParam.ReplaceAllString(u, "${1}[REDACTED]")
+}
+
+func redactError(err error) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		urlErr.URL = RedactURL(urlErr.URL)
+	}
+	return err
 }
 
 // redactHeaders returns a copy of h with sensitive header values masked.
@@ -263,7 +271,7 @@ func MakeRequest(opts RequestOptions) error {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return redactError(err)
 	}
 
 	defer func(Body io.ReadCloser) {
@@ -387,7 +395,8 @@ func MultiPartFormRequestWithHeaders(url string, headers map[string]string, para
 		req.Header.Set(key, value)
 	}
 
-	return DefaultHttpClient.Do(req)
+	resp, err := DefaultHttpClient.Do(req)
+	return resp, redactError(err)
 }
 
 func DownloadFile(b *gotgbot.Bot, fileID string) (io.ReadCloser, error) {
@@ -406,7 +415,7 @@ func DownloadFileFromGetFile(b *gotgbot.Bot, file *gotgbot.File) (io.ReadCloser,
 		Send()
 	resp, err := DefaultHttpClient.Get(fileUrl)
 	if err != nil {
-		return nil, fmt.Errorf("failed to download file: %w", err)
+		return nil, fmt.Errorf("failed to download file: %w", redactError(err))
 	}
 
 	if resp.StatusCode != http.StatusOK {
