@@ -1,6 +1,7 @@
 package upload_by_url
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"path"
@@ -16,6 +17,8 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"slices"
 )
+
+const uploadTimeout = 3 * time.Minute
 
 var (
 	log      = logger.New("upload_by_url")
@@ -79,6 +82,7 @@ func onFileLink(b *gotgbot.Bot, c plugin.GobotContext) error {
 			Msg("Failed to send request")
 		return nil
 	}
+	_ = resp.Body.Close()
 
 	contentLength := resp.Header.Get("Content-Length")
 	if contentLength == "" {
@@ -128,55 +132,58 @@ func onFileLink(b *gotgbot.Bot, c plugin.GobotContext) error {
 		} else {
 			_, err = c.EffectiveMessage.ReplyDocument(b, gotgbot.InputFileByURL(url), nil)
 		}
-	}
-
-	// Send file manually
-	if err != nil {
+		if err == nil {
+			return nil
+		}
 		log.Warn().
 			Err(err).
 			Str("url", url).
 			Msg("Failed to send file through Telegram")
+	}
 
-		resp, err := httpUtils.SSRFSafeClient.Get(url)
+	resp, err = httpUtils.SSRFSafeClient.Get(url)
+	if err != nil {
+		log.Err(err).
+			Str("url", url).
+			Msg("Failed to get file")
+		return nil
+	}
+
+	defer func(Body io.ReadCloser) {
+		err := Body.Close()
 		if err != nil {
 			log.Err(err).
 				Str("url", url).
-				Msg("Failed to get file")
-			return nil
+				Msg("Failed to close response body")
 		}
+	}(resp.Body)
 
-		defer func(Body io.ReadCloser) {
-			err := Body.Close()
+	fileName := path.Base(url)
+	body := io.LimitReader(resp.Body, tgUtils.MaxFilesizeUpload)
+	upload := &gotgbot.RequestOpts{Timeout: uploadTimeout}
+
+	if slices.Contains(audioExt, ext) {
+		_, err = c.EffectiveMessage.ReplyAudio(b, gotgbot.InputFileByReader(fileName, body), &gotgbot.SendAudioOpts{RequestOpts: upload})
+	} else if slices.Contains(videoExt, ext) {
+		_, err = c.EffectiveMessage.ReplyVideo(b, gotgbot.InputFileByReader(fileName, body),
+			&gotgbot.SendVideoOpts{SupportsStreaming: true, RequestOpts: upload},
+		)
+	} else if slices.Contains(imageExt, ext) && fileSize < tgUtils.MaxPhotosizeUpload {
+		var data []byte
+		data, err = io.ReadAll(body)
+		if err == nil {
+			_, err = c.EffectiveMessage.ReplyPhoto(b, gotgbot.InputFileByReader(fileName, bytes.NewReader(data)), &gotgbot.SendPhotoOpts{RequestOpts: upload})
 			if err != nil {
-				log.Err(err).
-					Str("url", url).
-					Msg("Failed to close response body")
+				_, err = c.EffectiveMessage.ReplyDocument(b, gotgbot.InputFileByReader(fileName, bytes.NewReader(data)), &gotgbot.SendDocumentOpts{RequestOpts: upload})
 			}
-		}(resp.Body)
-
-		fileName := path.Base(url)
-
-		file := gotgbot.InputFileByReader(fileName, io.LimitReader(resp.Body, tgUtils.MaxFilesizeUpload))
-		if slices.Contains(audioExt, ext) {
-			_, err = c.EffectiveMessage.ReplyAudio(b, file, nil)
-		} else if slices.Contains(videoExt, ext) {
-			_, err = c.EffectiveMessage.ReplyVideo(b, file,
-				&gotgbot.SendVideoOpts{SupportsStreaming: true},
-			)
-		} else if slices.Contains(imageExt, ext) && fileSize < tgUtils.MaxPhotosizeUpload {
-			_, err = c.EffectiveMessage.ReplyPhoto(b, file, nil)
-			if err != nil {
-				_, err = c.EffectiveMessage.ReplyDocument(b, file, nil)
-			}
-		} else {
-			_, err = c.EffectiveMessage.ReplyDocument(b, file, nil)
 		}
-		if err != nil {
-			log.Err(err).
-				Str("url", url).
-				Msg("Failed to send file manually")
-			return nil
-		}
+	} else {
+		_, err = c.EffectiveMessage.ReplyDocument(b, gotgbot.InputFileByReader(fileName, body), &gotgbot.SendDocumentOpts{RequestOpts: upload})
+	}
+	if err != nil {
+		log.Err(err).
+			Str("url", url).
+			Msg("Failed to send file manually")
 	}
 	return nil
 }
