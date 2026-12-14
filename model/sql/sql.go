@@ -29,6 +29,7 @@ func New() (*sqlx.DB, error) {
 	cfg.Loc = time.Local
 	cfg.Collation = "utf8mb4_unicode_ci"
 	cfg.RejectReadOnly = true
+	cfg.InterpolateParams = true
 
 	if socket != "" {
 		cfg.Net = "unix"
