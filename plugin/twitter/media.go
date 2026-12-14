@@ -297,7 +297,7 @@ func replyAlbum(b *gotgbot.Bot, c plugin.GobotContext, media []*preparedMedium, 
 			album = append(album, gotgbot.InputMediaVideo{Media: file, SupportsStreaming: true, HasSpoiler: spoiler})
 		}
 	}
-	_, _ = c.EffectiveChat.SendAction(b, action, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, action)
 
 	if len(album) == 1 {
 		return replySingle(b, c, album[0])

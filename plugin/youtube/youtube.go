@@ -13,6 +13,7 @@ import (
 	"github.com/Brawl345/gobot/plugin"
 	"github.com/Brawl345/gobot/utils"
 	"github.com/Brawl345/gobot/utils/httpUtils"
+	"github.com/Brawl345/gobot/utils/tgUtils"
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/rs/xid"
 )
@@ -347,7 +348,7 @@ func (p *Plugin) OnYouTubeLink(b *gotgbot.Bot, c plugin.GobotContext) error {
 }
 
 func (p *Plugin) onYouTubeSearch(b *gotgbot.Bot, c plugin.GobotContext) error {
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionTyping, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
 
 	apiKey := p.credentialService.GetKey("google_api_key")
 	if apiKey == "" {

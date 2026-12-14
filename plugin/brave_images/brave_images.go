@@ -16,6 +16,7 @@ import (
 	"github.com/Brawl345/gobot/plugin"
 	"github.com/Brawl345/gobot/utils"
 	"github.com/Brawl345/gobot/utils/httpUtils"
+	"github.com/Brawl345/gobot/utils/tgUtils"
 	"github.com/rs/xid"
 )
 
@@ -103,6 +104,7 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 	}
 
 	query := c.Matches[1]
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionUploadPhoto)
 
 	var wrapper model.ImageSearchImages
 	var err error
@@ -127,7 +129,6 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 	}
 
 	if len(wrapper.Images) == 0 {
-		_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionUploadPhoto, nil)
 		requestUrl := url.URL{
 			Scheme: "https",
 			Host:   "api.search.brave.com",
@@ -177,7 +178,6 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 		wrapper.QueryID = queryID
 	}
 
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionUploadPhoto, nil)
 	index := wrapper.CurrentIndex
 	var success bool
 	var numberOfTries int

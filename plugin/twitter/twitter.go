@@ -15,6 +15,7 @@ import (
 	"github.com/Brawl345/gobot/plugin"
 	"github.com/Brawl345/gobot/utils"
 	"github.com/Brawl345/gobot/utils/httpUtils"
+	"github.com/Brawl345/gobot/utils/tgUtils"
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/rs/xid"
 )
@@ -138,7 +139,7 @@ func (p *Plugin) fetchTweet(tweetID string) (Result, error) {
 func (p *Plugin) OnStatus(b *gotgbot.Bot, c plugin.GobotContext) error {
 	isNsfw := strings.Contains(strings.ToLower(c.EffectiveMessage.GetText()), "nsfw")
 
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionTyping, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
 	tweetID := c.Matches[1]
 
 	result, err := p.fetchTweet(tweetID)
@@ -244,7 +245,7 @@ func (r richMessageUpload) Attach(_ string, w *multipart.Writer) error {
 func sendRichMessage(b *gotgbot.Bot, c plugin.GobotContext, msg *tweetMessage) error {
 	var opts *gotgbot.RequestOpts
 	if msg.uploads > 0 {
-		_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionUploadVideo, nil)
+		tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionUploadVideo)
 		opts = &gotgbot.RequestOpts{Timeout: uploadTimeout}
 	}
 

@@ -179,7 +179,7 @@ func (p *Plugin) onGemini(b *gotgbot.Bot, c plugin.GobotContext) error {
 
 	//Upload photo first: https://ai.google.dev/gemini-api/docs/vision?lang=rest#image-input
 	if photo != nil {
-		_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionUploadPhoto, nil)
+		tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionUploadPhoto)
 
 		fileSize := photo.FileSize
 
@@ -244,7 +244,7 @@ func (p *Plugin) onGemini(b *gotgbot.Bot, c plugin.GobotContext) error {
 
 	}
 
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionTyping, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
 
 	contents = append(contents, Content{
 		Role:  RoleUser,

@@ -283,7 +283,7 @@ func (p *Plugin) onGPT(b *gotgbot.Bot, c plugin.GobotContext) error {
 	}
 
 	if photo != nil {
-		_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionUploadPhoto, nil)
+		tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionUploadPhoto)
 
 		if photo.FileSize > tgUtils.MaxFilesizeDownload {
 			log.Warn().Msgf("File is too big: %d", photo.FileSize)
@@ -320,7 +320,7 @@ func (p *Plugin) onGPT(b *gotgbot.Bot, c plugin.GobotContext) error {
 		})
 	}
 
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionTyping, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
 
 	req := &Request{
 		Model: gptModel,
@@ -367,7 +367,7 @@ func (p *Plugin) onGPT(b *gotgbot.Bot, c plugin.GobotContext) error {
 			earlierText.WriteString(strings.TrimSpace(text))
 		}
 
-		_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionTyping, nil)
+		tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
 
 		toolInputs := make([]any, len(calls))
 		var wg sync.WaitGroup

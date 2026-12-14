@@ -93,7 +93,7 @@ func (p *Plugin) onReply(b *gotgbot.Bot, c plugin.GobotContext) error {
 }
 
 func (p *Plugin) summarize(b *gotgbot.Bot, c plugin.GobotContext, msg *gotgbot.Message) error {
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionTyping, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionTyping)
 
 	apiKey := p.credentialService.GetKey("summarize_api_key")
 	if apiKey == "" {

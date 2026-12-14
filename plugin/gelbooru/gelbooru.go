@@ -144,7 +144,7 @@ func (p *Plugin) onGelbooruCallback(b *gotgbot.Bot, c plugin.GobotContext) error
 }
 
 func (p *Plugin) onGelbooruLink(b *gotgbot.Bot, c plugin.GobotContext) error {
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionUploadPhoto, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionUploadPhoto)
 	id := c.Matches[1]
 
 	requestUrl := url.URL{
@@ -183,7 +183,7 @@ func (p *Plugin) onGelbooruLink(b *gotgbot.Bot, c plugin.GobotContext) error {
 }
 
 func (p *Plugin) doGelbooruSearch(b *gotgbot.Bot, c *plugin.GobotContext, query string) error {
-	_, _ = c.EffectiveChat.SendAction(b, gotgbot.ChatActionUploadPhoto, nil)
+	tgUtils.SendActionAsync(b, c.EffectiveChat, gotgbot.ChatActionUploadPhoto)
 
 	fullQuery := strings.Join(append([]string{query}, additionalTags...), " ")
 	if !strings.Contains(fullQuery, "rating:explicit") && !strings.Contains(fullQuery, "rating:e") {

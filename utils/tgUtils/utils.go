@@ -16,6 +16,12 @@ var adminId = sync.OnceValue(func() int64 {
 	return id
 })
 
+func SendActionAsync(b *gotgbot.Bot, chat *gotgbot.Chat, action string) {
+	go func() {
+		_, _ = chat.SendAction(b, action, nil)
+	}()
+}
+
 // ParseAnyEntityTypes is a simplied version of ParseEntityTypes that accepts a slice instead of a map for entites types
 // that should be parsed. It also uses caption entites when they exist.
 func ParseAnyEntityTypes(message *gotgbot.Message, only []EntityType) []gotgbot.ParsedMessageEntity {
