@@ -285,6 +285,9 @@ func sendAlbums(b *gotgbot.Bot, c plugin.GobotContext, prepared []*preparedMediu
 		for chunk := range slices.Chunk(usable, albumSize) {
 			if err := replyAlbum(b, c, chunk, spoiler); err != nil {
 				log.Err(err).Msg("Error while sending album")
+				if tgUtils.IsRateLimitedOrForbidden(err) {
+					return
+				}
 				failed = append(failed, chunk...)
 			}
 		}

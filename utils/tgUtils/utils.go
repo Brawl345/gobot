@@ -130,6 +130,11 @@ func IsBadRequest(err error) bool {
 	return ok && telegramErr.Code == http.StatusBadRequest
 }
 
+func IsRateLimitedOrForbidden(err error) bool {
+	telegramErr, ok := errors.AsType[*gotgbot.TelegramError](err)
+	return ok && (telegramErr.Code == http.StatusTooManyRequests || telegramErr.Code == http.StatusForbidden)
+}
+
 type ReactionFallbackOpts struct {
 	SendMessageOpts *gotgbot.SendMessageOpts
 	Fallback        string

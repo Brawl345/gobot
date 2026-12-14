@@ -197,8 +197,8 @@ func sendTweet(b *gotgbot.Bot, c plugin.GobotContext, result Result, spoiler boo
 
 	msg := renderTweet(result, prepared, true, spoiler)
 	err := sendRichMessage(b, c, msg)
-	if err == nil {
-		return nil
+	if err == nil || tgUtils.IsRateLimitedOrForbidden(err) {
+		return err
 	}
 	log.Err(err).Str("tweetID", result.RestId).Int("media", len(msg.media)).Msg("Failed to send rich message")
 
@@ -206,14 +206,17 @@ func sendTweet(b *gotgbot.Bot, c plugin.GobotContext, result Result, spoiler boo
 		retryMedia(prepared)
 		msg = renderTweet(result, prepared, true, spoiler)
 		err = sendRichMessage(b, c, msg)
-		if err == nil {
-			return nil
+		if err == nil || tgUtils.IsRateLimitedOrForbidden(err) {
+			return err
 		}
 		log.Err(err).Str("tweetID", result.RestId).Int("media", len(msg.media)).Msg("Failed to send rich message on retry")
 	}
 
 	msg = renderTweet(result, prepared, false, spoiler)
 	err = sendRichMessage(b, c, msg)
+	if tgUtils.IsRateLimitedOrForbidden(err) {
+		return err
+	}
 	if err != nil {
 		guid := xid.New().String()
 		log.Err(err).

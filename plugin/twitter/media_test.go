@@ -1,12 +1,68 @@
 package twitter
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Brawl345/gobot/plugin"
+	"github.com/Brawl345/gobot/utils/tgUtils"
+	"github.com/PaulSonOfLars/gotgbot/v2"
+	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 )
+
+type rateLimitedClient struct {
+	richMessages atomic.Int32
+}
+
+func (r *rateLimitedClient) RequestWithContext(_ context.Context, _ string, method string, _ map[string]any, _ *gotgbot.RequestOpts) (json.RawMessage, error) {
+	if method == "sendRichMessage" {
+		r.richMessages.Add(1)
+	}
+	return nil, &gotgbot.TelegramError{Method: method, Code: http.StatusTooManyRequests, Description: "Too Many Requests: retry after 10"}
+}
+
+func (r *rateLimitedClient) GetAPIURL(*gotgbot.RequestOpts) string { return "" }
+
+func (r *rateLimitedClient) FileURL(string, string, *gotgbot.RequestOpts) string { return "" }
+
+func TestSendTweetStopsOnRateLimit(t *testing.T) {
+	var downloads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			downloads.Add(1)
+		}
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	client := &rateLimitedClient{}
+	b := &gotgbot.Bot{BotClient: client}
+	chat := gotgbot.Chat{Id: 1, Type: "private"}
+	c := plugin.GobotContext{Context: &ext.Context{
+		EffectiveChat:    &chat,
+		EffectiveMessage: &gotgbot.Message{MessageId: 1, Chat: chat},
+	}}
+
+	var result Result
+	result.Legacy.ExtendedEntities.Media = []Medium{{Type: "photo", MediaUrlHttps: srv.URL + "/img.jpg"}}
+
+	if err := sendTweet(b, c, result, false); !tgUtils.IsRateLimitedOrForbidden(err) {
+		t.Fatalf("sendTweet returned %v, want the rate limit error", err)
+	}
+	if n := client.richMessages.Load(); n != 1 {
+		t.Errorf("sendRichMessage called %d times, want 1", n)
+	}
+	if n := downloads.Load(); n != 0 {
+		t.Errorf("downloaded media %d times, want 0", n)
+	}
+}
 
 func TestMeasureVariantsStopsAtFirstURLSizedVariant(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
