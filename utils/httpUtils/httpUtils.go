@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/Brawl345/gobot/logger"
@@ -38,15 +37,7 @@ var (
 	// credentials so it can be stripped before logging.
 	sensitiveQueryParam = regexp.MustCompile(`(?i)([?&](?:key|api[_-]?key|token|access[_-]?token|auth|password|secret)=)[^&]*`)
 
-	// sensitiveHeaders are header names whose values must be redacted from logs.
-	sensitiveHeaders = map[string]struct{}{
-		"authorization":       {},
-		"proxy-authorization": {},
-		"api-key":             {},
-		"x-api-key":           {},
-		"x-goog-api-key":      {},
-		"x-auth-token":        {},
-	}
+	sensitiveHeader = regexp.MustCompile(`(?i)auth|token|key|secret|password|cookie|client-id`)
 )
 
 // RedactURL masks a Telegram bot token and sensitive query parameter values
@@ -63,7 +54,7 @@ func redactHeaders(h map[string]string) map[string]string {
 	}
 	redacted := make(map[string]string, len(h))
 	for k, v := range h {
-		if _, ok := sensitiveHeaders[strings.ToLower(k)]; ok {
+		if sensitiveHeader.MatchString(k) {
 			redacted[k] = "[REDACTED]"
 		} else {
 			redacted[k] = v
