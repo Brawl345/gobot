@@ -189,6 +189,9 @@ func (p *Plugin) doImageSearch(b *gotgbot.Bot, c *plugin.GobotContext) error {
 	}
 
 	index := wrapper.CurrentIndex
+	if index < 0 || index >= len(wrapper.Images) {
+		index = 0
+	}
 	var success bool
 	var numberOfTries int
 	var maxNumberOfTries = len(wrapper.Images)

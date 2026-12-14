@@ -49,8 +49,9 @@ func (db *googleImagesService) GetImages(query string) (model.ImageSearchImages,
 	query = strings.ToLower(query)
 	const selectQuery = `SELECT query_id, image_url, context_url, is_gif, current_index
 		FROM google_images gi
-		RIGHT JOIN google_images_queries giq ON giq.id = gi.query_id
-		WHERE query = ?`
+		JOIN google_images_queries giq ON giq.id = gi.query_id
+		WHERE giq.id = (SELECT MAX(id) FROM google_images_queries WHERE query = ?)
+		ORDER BY gi.id`
 
 	rows, err := db.Queryx(selectQuery, query)
 	if err != nil {
@@ -86,8 +87,9 @@ func (db *googleImagesService) GetImages(query string) (model.ImageSearchImages,
 func (db *googleImagesService) GetImagesFromQueryID(queryID int64) (model.ImageSearchImages, error) {
 	const selectQuery = `SELECT image_url, context_url, is_gif, current_index
 		FROM google_images gi
-		RIGHT JOIN google_images_queries giq ON giq.id = gi.query_id
-		WHERE query_id = ?`
+		JOIN google_images_queries giq ON giq.id = gi.query_id
+		WHERE query_id = ?
+		ORDER BY gi.id`
 
 	rows, err := db.Queryx(selectQuery, queryID)
 	if err != nil {

@@ -30,8 +30,9 @@ func (db *braveImagesService) GetImages(query string) (model.ImageSearchImages, 
 	query = strings.ToLower(query)
 	const selectQuery = `SELECT query_id, image_url, context_url, is_gif, current_index
 		FROM brave_images bi
-		RIGHT JOIN brave_images_queries biq ON biq.id = bi.query_id
-		WHERE query = ?`
+		JOIN brave_images_queries biq ON biq.id = bi.query_id
+		WHERE biq.id = (SELECT MAX(id) FROM brave_images_queries WHERE query = ?)
+		ORDER BY bi.id`
 
 	rows, err := db.Queryx(selectQuery, query)
 	if err != nil {
@@ -67,8 +68,9 @@ func (db *braveImagesService) GetImages(query string) (model.ImageSearchImages, 
 func (db *braveImagesService) GetImagesFromQueryID(queryID int64) (model.ImageSearchImages, error) {
 	const selectQuery = `SELECT image_url, context_url, is_gif, current_index
 		FROM brave_images bi
-		RIGHT JOIN brave_images_queries biq ON biq.id = bi.query_id
-		WHERE query_id = ?`
+		JOIN brave_images_queries biq ON biq.id = bi.query_id
+		WHERE query_id = ?
+		ORDER BY bi.id`
 
 	rows, err := db.Queryx(selectQuery, queryID)
 	if err != nil {
