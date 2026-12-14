@@ -2,6 +2,7 @@ package gpt
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -29,6 +30,7 @@ const (
 	MaxPreviewBytes       = 2_000_000
 	MaxPhotoDimensionSum  = 10_000
 	MaxPhotoAspectRatio   = 20
+	ImageFetchTimeout     = 15 * time.Second
 )
 
 var (
@@ -147,11 +149,10 @@ func (t *ImagesearchTool) Execute(arguments string) (any, error) {
 		return "", err
 	}
 
-	candidates := fetchImages(resp.Results)
+	candidates := fetchImages(resp.Results, args.Count)
 	if len(candidates) == 0 {
 		return "No usable images found.", nil
 	}
-	candidates = candidates[:min(len(candidates), args.Count)]
 
 	t.mu.Lock()
 	for _, c := range candidates {
@@ -192,19 +193,25 @@ func (t *ImagesearchTool) MaxCalls() int {
 }
 
 // Brave's thumbnail proxy passes upstream errors (e.g. 429) through and fails for Telegram's fetcher, so images are downloaded here and uploaded with the message.
-func fetchImages(results []BraveImageResult) []imageCandidate {
-	fetched := make([]*imageCandidate, len(results))
-	var wg sync.WaitGroup
-	for i, r := range results {
-		wg.Go(func() {
-			fetched[i] = fetchCandidate(r)
-		})
-	}
-	wg.Wait()
+func fetchImages(results []BraveImageResult, count int) []imageCandidate {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	out := make([]imageCandidate, 0, len(results))
-	seen := make(map[string]struct{}, len(results))
-	for _, c := range fetched {
+	fetched := make([]chan *imageCandidate, len(results))
+	for i, r := range results {
+		fetched[i] = make(chan *imageCandidate, 1)
+		go func() {
+			fetched[i] <- fetchCandidate(ctx, r)
+		}()
+	}
+
+	out := make([]imageCandidate, 0, count)
+	seen := make(map[string]struct{}, count)
+	for _, ch := range fetched {
+		if len(out) == count {
+			break
+		}
+		c := <-ch
 		if c == nil {
 			continue
 		}
@@ -217,15 +224,15 @@ func fetchImages(results []BraveImageResult) []imageCandidate {
 	return out
 }
 
-func fetchCandidate(r BraveImageResult) *imageCandidate {
+func fetchCandidate(ctx context.Context, r BraveImageResult) *imageCandidate {
 	var original, thumbnail fetchedImage
 	var originalErr, thumbnailErr error
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		original, originalErr = fetchImage(r.Properties.URL, r.URL)
+		original, originalErr = fetchImage(ctx, r.Properties.URL, r.URL)
 	})
 	wg.Go(func() {
-		thumbnail, thumbnailErr = fetchImage(r.Thumbnail.Src, "")
+		thumbnail, thumbnailErr = fetchImage(ctx, r.Thumbnail.Src, "")
 	})
 	wg.Wait()
 
@@ -236,6 +243,8 @@ func fetchCandidate(r BraveImageResult) *imageCandidate {
 	case thumbnailErr == nil:
 		log.Debug().Err(originalErr).Str("url", r.Properties.URL).Msg("original image unavailable, using thumbnail")
 		c.fullURL, c.full = r.Thumbnail.Src, thumbnail
+	case ctx.Err() != nil:
+		return nil
 	default:
 		log.Debug().Err(thumbnailErr).Str("url", r.Thumbnail.Src).Msg("image unavailable")
 		return nil
@@ -252,11 +261,13 @@ func fetchCandidate(r BraveImageResult) *imageCandidate {
 	return c
 }
 
-func fetchImage(rawURL, referer string) (fetchedImage, error) {
+func fetchImage(ctx context.Context, rawURL, referer string) (fetchedImage, error) {
 	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
 		return fetchedImage{}, fmt.Errorf("invalid URL %q", rawURL)
 	}
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	ctx, cancel := context.WithTimeout(ctx, ImageFetchTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return fetchedImage{}, err
 	}
